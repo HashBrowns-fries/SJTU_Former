@@ -1,0 +1,33 @@
+{
+  "name": "sjtuformer",
+  "version": "0.3.0",
+  "description": "AI-Agent-friendly CLI and core SDK for SJTU Portal (my.sjtu.edu.cn) & InfoPlus (form.sjtu.edu.cn)",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "bin": {
+    "sjtu-form": "./dist/src/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "docs"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HashBrowns-fries/SJTU_Former.git"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "dev": "node --experimental-strip-types src/cli/index.ts"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

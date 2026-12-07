@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+.sjtu-cookies.*
+*.cookies.json
+*.cookies.txt
+*.secret*
+audit.jsonl
+captures*.json
+scratch/
