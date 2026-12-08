@@ -6,6 +6,7 @@ import { runCdpLogin } from "../auth/cdp-login.js";
 import { loadCookieJar } from "../auth/loader.js";
 import { runCdpProbe } from "../probe/cdp-probe.js";
 import { loadPatchFile, parseSetArguments, runFillDryRun } from "../workflows/plan.js";
+import { runViewWorkflow } from "../workflows/view.js";
 import { runSaveWorkflow, runSubmitWorkflow, runUploadWorkflow } from "../workflows/write.js";
 import { AttachmentClient } from "../client/attachment.js";
 import { OriginHttpClient } from "../client/http.js";
@@ -36,6 +37,7 @@ import {
   formatSuggestText,
   formatTasksText,
   formatUploadText,
+  formatViewText,
 } from "./formatter.js";
 
 const CAPABILITIES = {
@@ -88,6 +90,11 @@ const CAPABILITIES = {
       readOnly: true,
     },
     {
+      name: "view",
+      args: "[<stepId|uri>] [--raw <render.json>] [--patch <file.json>] [--set field=val]... [--linkage] [--out <file.html>] [--archive-dir <dir>] [--no-archive] [--no-history] [--open]",
+      readOnly: true,
+    },
+    {
       name: "save",
       args: "<stepId|uri> [--patch <file.json>] [--set field=val]... [--linkage] [--remark <text>] [--allow-empty-diff] [--skip-progress-check] [--audit-log <path>] --yes",
       readOnly: false,
@@ -126,6 +133,7 @@ Commands:
   history <stepId|uri>                 Fetch progress log & in-form approval/rejection remarks
   suggest <stepId|uri>                 Query code table / suggester options (--field or --code)
   fill <stepId|uri>                    Encode patch, resolve codes & preview dry-run diffs
+  view [<stepId|uri>]                  Generate standalone HTML table viewer + snapshot archive
   save <stepId|uri> --yes              Save draft via PreflightGate + RenderSession + audit log
   submit <stepId|uri> --yes            Execute workflow action (doAction) with strict gates
   upload <stepId|uri> --yes            Upload attachment via InfoPlus FineUploader endpoint
@@ -235,6 +243,10 @@ export async function runCli(
         "audit-log": { type: "string" },
         file: { type: "string" },
         mime: { type: "string" },
+        raw: { type: "string" },
+        "archive-dir": { type: "string" },
+        "no-archive": { type: "boolean", default: false },
+        open: { type: "boolean", default: false },
       },
     });
 
@@ -469,6 +481,39 @@ export async function runCli(
       return {
         exitCode: EXIT_CODES.OK,
         stdout: jsonMode ? formatJsonSuccess("fill", res, res.warnings) : formatFillPlanText(res),
+        stderr: "",
+      };
+    }
+
+    if (cmd === "view") {
+      const target = pos[1];
+      const rawFile = parsed.values.raw;
+      if (!target && !rawFile) {
+        throw new ValidationError(
+          "Usage: sjtu-form view <stepId|uri> [--patch file.json] [--set k=v] [--out viewer.html] [--open] OR --raw render.json",
+        );
+      }
+      const patches = [
+        ...(parsed.values.patch ? loadPatchFile(parsed.values.patch, runtimeOpts?.cwd) : []),
+        ...(parsed.values.set ? parseSetArguments(parsed.values.set) : []),
+      ];
+      const infoplus = rawFile ? undefined : buildRuntime(cookieFile, runtimeOpts).infoplus;
+      const res = await runViewWorkflow(infoplus, target, {
+        ...(rawFile ? { rawRenderFile: rawFile } : {}),
+        patches,
+        linkage: parsed.values.linkage,
+        forceLinkage: parsed.values["force-linkage"],
+        allowReadonly: parsed.values["allow-readonly"],
+        includeHistory: !parsed.values["no-history"],
+        ...(parsed.values.out ? { outHtmlPath: parsed.values.out } : {}),
+        ...(parsed.values["archive-dir"] ? { archiveDir: parsed.values["archive-dir"] } : {}),
+        noArchive: parsed.values["no-archive"],
+        openInBrowser: parsed.values.open,
+        ...(runtimeOpts?.cwd ? { cwd: runtimeOpts.cwd } : {}),
+      });
+      return {
+        exitCode: EXIT_CODES.OK,
+        stdout: jsonMode ? formatJsonSuccess("view", res, res.warnings) : formatViewText(res),
         stderr: "",
       };
     }

@@ -8,4 +8,6 @@ dist/
 *.secret*
 audit.jsonl
 captures*.json
+*.snapshot.json
+*.view.html
 scratch/

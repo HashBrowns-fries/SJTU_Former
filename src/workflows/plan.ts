@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { InfoPlusClient } from "../client/infoplus.js";
 import { resolveCodeValue } from "../core/code-resolver.js";
-import { RenderSession, synthesizeFormText } from "../core/render-session.js";
+import { buildOutboundFormPayload, RenderSession, synthesizeFormText } from "../core/render-session.js";
 import { compileRenderEntity } from "../core/schema-compiler.js";
 import {
   applyEncodedPatchValue,
@@ -147,26 +147,28 @@ export interface PreparedWriteContext {
   readonly beforeCompiled: CompiledForm;
   readonly afterCompiled: CompiledForm;
   readonly workingData: Record<string, unknown>;
+  readonly outboundFormData: Record<string, unknown>;
+  readonly outboundBoundFields: readonly string[];
   readonly formText: string;
   readonly appliedPatches: readonly ResolvedPatchSummary[];
   readonly diffs: readonly FieldDiff[];
   readonly warnings: string[];
 }
 
-export async function prepareFormPatch(
-  infoplus: InfoPlusClient,
-  rawStepInput: string,
-  opts: FillDryRunOptions,
-): Promise<PreparedWriteContext> {
-  const stepId = parseStepId(rawStepInput);
-  const rendered = await infoplus.render(stepId);
-  const session = new RenderSession({
-    stepId,
-    entity: rendered.entity,
-    csrfToken: rendered.csrfToken,
-  });
-  const entity = session.entity;
-  const warnings = [...rendered.warnings];
+export async function applyPatchesToEntity(opts: {
+  readonly infoplus?: InfoPlusClient;
+  readonly stepId: StepId;
+  readonly entity: RenderEntity;
+  readonly csrfToken: string | null;
+  readonly patches: readonly FillPatchItem[];
+  readonly linkage?: boolean;
+  readonly forceLinkage?: boolean;
+  readonly allowReadonly?: boolean;
+  readonly initialWarnings?: readonly string[];
+}): Promise<PreparedWriteContext> {
+  const { stepId, entity, csrfToken } = opts;
+  const session = new RenderSession({ stepId, entity, csrfToken });
+  const warnings = [...(opts.initialWarnings ?? [])];
   const beforeCompiled = session.compiled;
   const fieldByName = new Map(beforeCompiled.fields.map((f) => [f.name, f]));
 
@@ -194,9 +196,9 @@ export async function prepareFormPatch(
       field.rawType.toLowerCase() === "code" ||
       field.renderTypes.some((rt) => /suggester|select|radio/i.test(rt));
 
-    if (isCodeLike && typeof patch.value === "string") {
+    if (isCodeLike && typeof patch.value === "string" && opts.infoplus) {
       const resolved = await resolveCodeValue({
-        infoplus,
+        infoplus: opts.infoplus,
         stepId,
         queryContext: beforeCompiled.queryContext,
         entity,
@@ -217,22 +219,44 @@ export async function prepareFormPatch(
     );
 
     let linkageTriggered = false;
-    if (opts.linkage && (field.fieldChanging || opts.forceLinkage)) {
+    if (opts.linkage && opts.infoplus && (field.fieldChanging || opts.forceLinkage)) {
       const path = buildFieldPath(field.name, parsedTarget.indices);
-      const fc = await infoplus.fieldChanging({
+      const { outboundFormData: fcData, outboundBoundFields: fcBound } = buildOutboundFormPayload(
+        entity,
+        beforeCompiled,
+        workingData,
+      );
+      const fc = await opts.infoplus.fieldChanging({
         stepId,
         queryContext: beforeCompiled.queryContext,
-        formData: workingData,
+        formData: fcData,
         fieldName: field.name,
         fieldValue: valueToApply,
         path,
-        boundFields: beforeCompiled.boundFields,
+        boundFields: fcBound,
       });
       warnings.push(...fc.warnings);
       linkageTriggered = true;
 
       if (fc.mode === "snapshot" && fc.updatedFormData) {
-        workingData = { ...workingData, ...fc.updatedFormData };
+        for (const [k, v] of Object.entries(fc.updatedFormData)) {
+          if (k in workingData) {
+            workingData[k] = v;
+            continue;
+          }
+          const fieldCandidate = `field${k.charAt(0).toUpperCase()}${k.slice(1)}`;
+          if (fieldCandidate in entity.fields) {
+            if (v && typeof v === "object" && !Array.isArray(v) && "codeId" in v) {
+              const codeObj = v as { codeId?: unknown; codeName?: unknown };
+              workingData[fieldCandidate] = codeObj.codeId ?? "";
+              if (codeObj.codeName !== undefined && codeObj.codeName !== null) {
+                workingData[`${fieldCandidate}_Name`] = codeObj.codeName;
+              }
+            } else {
+              workingData[fieldCandidate] = v;
+            }
+          }
+        }
       } else if (fc.deltas.length > 0) {
         for (const delta of fc.deltas) {
           workingData[delta.fieldName] = delta.fieldValue;
@@ -256,6 +280,11 @@ export async function prepareFormPatch(
   }
 
   const afterCompiled = compileRenderEntity(stepId, entity, workingData);
+  const { outboundFormData, outboundBoundFields } = buildOutboundFormPayload(
+    entity,
+    afterCompiled,
+    workingData,
+  );
   const diffs = diffFormData(entity.data ?? {}, workingData, entity.fields);
   const formText = synthesizeFormText(afterCompiled, workingData);
 
@@ -265,11 +294,33 @@ export async function prepareFormPatch(
     beforeCompiled,
     afterCompiled,
     workingData,
+    outboundFormData,
+    outboundBoundFields,
     formText,
     appliedPatches,
     diffs,
     warnings,
   };
+}
+
+export async function prepareFormPatch(
+  infoplus: InfoPlusClient,
+  rawStepInput: string,
+  opts: FillDryRunOptions,
+): Promise<PreparedWriteContext> {
+  const stepId = parseStepId(rawStepInput);
+  const rendered = await infoplus.render(stepId);
+  return applyPatchesToEntity({
+    infoplus,
+    stepId,
+    entity: rendered.entity,
+    csrfToken: rendered.csrfToken,
+    patches: opts.patches,
+    ...(opts.linkage !== undefined ? { linkage: opts.linkage } : {}),
+    ...(opts.forceLinkage !== undefined ? { forceLinkage: opts.forceLinkage } : {}),
+    ...(opts.allowReadonly !== undefined ? { allowReadonly: opts.allowReadonly } : {}),
+    initialWarnings: rendered.warnings,
+  });
 }
 
 /**

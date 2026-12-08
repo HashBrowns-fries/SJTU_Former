@@ -125,7 +125,7 @@ export async function runSaveWorkflow(
 
   ctx.session.assertFresh();
   const timestamp = ctx.session.timestamp;
-  const { afterCompiled, workingData, formText, diffs, warnings } = ctx;
+  const { afterCompiled, outboundFormData, outboundBoundFields, formText, diffs, warnings } = ctx;
 
   if (diffs.length === 0 && !opts.allowEmptyDiff) {
     throw new ValidationError(
@@ -154,9 +154,9 @@ export async function runSaveWorkflow(
   const saveRes = await infoplus.save({
     stepId: afterCompiled.stepId,
     queryContext: afterCompiled.queryContext,
-    formData: workingData,
+    formData: outboundFormData,
     formText,
-    boundFields: afterCompiled.boundFields,
+    boundFields: outboundBoundFields,
     timestamp,
     ...(opts.remark !== undefined ? { remark: opts.remark } : {}),
   });
@@ -229,7 +229,7 @@ export async function runSubmitWorkflow(
 
   ctx.session.assertFresh();
   const timestamp = ctx.session.timestamp;
-  const { afterCompiled, workingData, formText, diffs, warnings } = ctx;
+  const { afterCompiled, outboundFormData, outboundBoundFields, formText, diffs, warnings } = ctx;
 
   if (afterCompiled.permission.executable !== true) {
     throw new PermissionDeniedError(
@@ -271,9 +271,9 @@ export async function runSubmitWorkflow(
     flowStepId: String(afterCompiled.flowStepId ?? afterCompiled.stepId),
     queryContext: afterCompiled.queryContext,
     actionId: action.id,
-    formData: workingData,
+    formData: outboundFormData,
     formText,
-    boundFields: afterCompiled.boundFields,
+    boundFields: outboundBoundFields,
     timestamp,
     ...(opts.nextUsers !== undefined ? { nextUsers: opts.nextUsers } : {}),
     ...(opts.remark !== undefined ? { remark: opts.remark } : {}),

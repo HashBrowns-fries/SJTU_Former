@@ -69,3 +69,71 @@ export function synthesizeFormText(
   }
   return parts.join("\t");
 }
+
+function buildGroupKeyIndices(sampleVal: unknown, depth: number): unknown {
+  if (depth <= 0 || !Array.isArray(sampleVal)) {
+    return [];
+  }
+  if (depth === 1) {
+    return sampleVal.map((_, idx) => idx);
+  }
+  return sampleVal.map((sub) => buildGroupKeyIndices(sub, depth - 1));
+}
+
+/**
+ * Builds the exact authorized `formData` and `boundFields` payload expected by
+ * InfoPlus `fieldChanging`, `save`, and `doAction`:
+ * 1) Includes ONLY editable fields in the current step (never `'r'`/`'rt'` read-only fields
+ *    that trigger `14052 FORM_DATA_UNAUTHORIZED`).
+ * 2) Injects `keyIndex` arrays for writable repeat groups (matching `FormRender.save`).
+ */
+export function buildOutboundFormPayload(
+  entity: RenderEntity,
+  compiled: CompiledForm,
+  workingData: Readonly<Record<string, unknown>>,
+): {
+  readonly outboundFormData: Record<string, unknown>;
+  readonly outboundBoundFields: readonly string[];
+} {
+  const outboundFormData: Record<string, unknown> = {};
+  const outboundBoundFields: string[] = [];
+
+  for (const f of compiled.fields) {
+    if (!f.editable) continue;
+    outboundBoundFields.push(f.name);
+    if (f.name in workingData) {
+      outboundFormData[f.name] = workingData[f.name];
+      const nameKey = `${f.name}_Name`;
+      if (nameKey in workingData) {
+        outboundFormData[nameKey] = workingData[nameKey];
+      }
+      const attrKey = `${f.name}_Attr`;
+      if (attrKey in workingData) {
+        outboundFormData[attrKey] = workingData[attrKey];
+      }
+    }
+  }
+
+  // Inject group keyIndex arrays (`groupMembers: [0]`, `groupYQDWList: [[0]]`, etc.)
+  const groupsObj = entity.groups as
+    | Readonly<Record<string, { name?: string; groupName?: string; permission?: string }>>
+    | undefined;
+  if (groupsObj && typeof groupsObj === "object") {
+    for (const [groupKey, groupMeta] of Object.entries(groupsObj)) {
+      const perm = String(groupMeta?.permission ?? "").toLowerCase();
+      if (!perm.includes("w")) continue;
+      const fullGroupName = groupMeta?.groupName ?? groupKey;
+      const memberField = compiled.fields.find(
+        (f) => f.editable && f.repeatDepth > 0 && f.groupName === fullGroupName,
+      );
+      if (!memberField) continue;
+      const shortName = groupMeta?.name ?? groupKey;
+      outboundFormData[shortName] = buildGroupKeyIndices(
+        workingData[memberField.name],
+        memberField.repeatDepth,
+      );
+    }
+  }
+
+  return { outboundFormData, outboundBoundFields };
+}

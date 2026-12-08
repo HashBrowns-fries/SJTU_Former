@@ -7,7 +7,7 @@ import { RawCookieJar } from "../src/auth/cookie-jar.js";
 import { AttachmentClient } from "../src/client/attachment.js";
 import { OriginHttpClient } from "../src/client/http.js";
 import { InfoPlusClient } from "../src/client/infoplus.js";
-import { RenderSession } from "../src/core/render-session.js";
+import { buildOutboundFormPayload, RenderSession } from "../src/core/render-session.js";
 import { PermissionDeniedError, ValidationError } from "../src/domain/errors.js";
 import { parseStepId } from "../src/domain/ids.js";
 import { ORIGINS, type RenderEntity } from "../src/domain/types.js";
@@ -248,5 +248,52 @@ describe("Phase 3: RenderSession, PreflightGate, save, doAction, upload & AuditL
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("filters read-only fields and injects repeat group keyIndex arrays in buildOutboundFormPayload", () => {
+    const entity: RenderEntity = {
+      fields: {
+        fieldEditable: { name: "fieldEditable", type: "String", permission: "rw", bound: true },
+        fieldRepeat: {
+          name: "fieldRepeat",
+          type: "String",
+          repeatDepth: 1,
+          groupName: "Root//groupItems",
+          permission: "rwid",
+          bound: true,
+        },
+        fieldReadOnly: { name: "fieldReadOnly", type: "String", permission: "r", bound: true },
+      },
+      groups: {
+        groupItems: { name: "groupItems", groupName: "Root//groupItems", permission: "rwid" },
+      },
+      data: {
+        fieldEditable: "ok",
+        fieldRepeat: ["row0", "row1"],
+        fieldReadOnly: "secret-ro",
+      },
+      views: [
+        {
+          renderType: "FormView",
+          renders: [
+            { renderType: "BoundEdit", field: "fieldEditable" },
+            { renderType: "BoundEdit", field: "fieldRepeat" },
+            { renderType: "BoundLabel", field: "fieldReadOnly" },
+          ],
+        },
+      ],
+      step: { stepId: 1, flowStepId: 41090368, timestamp: 100 },
+    };
+
+    const session = new RenderSession({ stepId: parseStepId("41090368"), entity, csrfToken: "x" });
+    const { outboundFormData, outboundBoundFields } = buildOutboundFormPayload(
+      entity,
+      session.compiled,
+      entity.data,
+    );
+
+    assert.deepEqual(outboundBoundFields, ["fieldEditable", "fieldRepeat"]);
+    assert.equal("fieldReadOnly" in outboundFormData, false);
+    assert.deepEqual(outboundFormData.groupItems, [0, 1]);
   });
 });

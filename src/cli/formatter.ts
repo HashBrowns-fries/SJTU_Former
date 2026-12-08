@@ -2,6 +2,7 @@ import type { CdpLoginResult } from "../auth/cdp-login.js";
 import type { ErrorPayload } from "../domain/errors.js";
 import type { NormalizedTask } from "../domain/types.js";
 import type { FillPlanResult } from "../workflows/plan.js";
+import type { ViewWorkflowResult } from "../workflows/view.js";
 import type { SaveWorkflowResult, SubmitWorkflowResult, UploadWorkflowResult } from "../workflows/write.js";
 import type {
   AuthCheckResult,
@@ -240,6 +241,25 @@ export function formatUploadText(res: UploadWorkflowResult): string {
     `  uri      : ${res.file.uri}`,
     `  auditLog : ${res.auditLogPath}`,
   ].join("\n");
+}
+
+export function formatViewText(res: ViewWorkflowResult): string {
+  const lines: string[] = [
+    `Form Viewer Generated for stepId=${res.stepId} (${res.instanceName ?? "-"})`,
+    `  sourceMode   : ${res.sourceMode}`,
+    `  htmlPath     : ${res.htmlPath}`,
+    `  snapshotJson : ${res.snapshotJsonPath}`,
+    `  diffs        : ${res.diffsCount} field(s) changed`,
+    `  preflight    : readyToSave=${res.preflight.readyToSave}, readyToSubmit=${res.preflight.readyToSubmit}`,
+  ];
+  if (res.archivedHtmlPath && res.archivedHtmlPath !== res.htmlPath) {
+    lines.push(`  archivedHtml : ${res.archivedHtmlPath}`);
+  }
+  if (res.warnings.length > 0) {
+    lines.push("Warnings:");
+    for (const w of res.warnings) lines.push(`  ! ${w}`);
+  }
+  return lines.join("\n");
 }
 
 export function formatFieldsText(res: QueryFieldsResult): string {

@@ -112,6 +112,11 @@ node dist/src/cli/index.js fill 41090368 \
 # 如需同时触发服务端联动（fieldChanging）
 node dist/src/cli/index.js fill 41090368 --patch patch.json --linkage --dry-run --json
 
+# 生成可视化表格 Viewer（还原原表布局、高亮预提交状态与 Diff、默认留存至 ~/.config/sjtu-form/snapshots/）
+node dist/src/cli/index.js view 41090368 --patch patch.json --linkage --open
+# 或基于已保存的原始 render.json 离线生成留存视图：
+node dist/src/cli/index.js view --raw raw-41090368.json --patch patch.json --out preview.view.html
+
 # 保存草稿（必须显式传 --yes；会先经过 RenderSession 新鲜度与 PreflightGate 校验）
 node dist/src/cli/index.js save 41090368 --patch patch.json --yes --json
 
